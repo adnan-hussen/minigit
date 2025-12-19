@@ -56,12 +56,12 @@ def read_index():
     assert len(entries) == num_entries
     return entries
 
-def write_tree():
+def write_tree(entries):
     #create tree object
     tree_entries = []
 
     by_dir = collections.defaultdict(list)
-    for entry in read_index():
+    for entry in entries:
         parts = entry.path.split('/',1)
         if len(parts) == 1:
             mode_path = '{:o} {}'.format(entry.mode, entry.path).encode()
@@ -71,3 +71,9 @@ def write_tree():
             by_dir[parts[0]].append(
                 type('Entry', (), {'path': parts[1], 'mode': entry.mode, 'sha1': entry.sha1})()
             )
+    for dirname, subentries in by_dir.items():
+        tree_sha1 = write_tree(subentries)
+        mode_path = f'40000 {dirname}'.encode()
+        tree_entries.append(mode_path + b'\x00' + tree_sha1)
+    
+    return hash_object(b''.join(tree_entries), 'tree')
