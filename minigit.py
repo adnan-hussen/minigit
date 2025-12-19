@@ -27,3 +27,47 @@ def hash_object(data, obj_type, write=True):
             write_file(path, zlib.compress(full_data))
     return sha1
 
+def read_index():
+    #read git index file and return list of IndexEntry objects
+    try:
+        data = read_file(os.path.join('.git', 'index'))
+    except FileNotFoundError:
+        return []
+    
+    digest = hashlib.sha1(data[:-20]).digest()
+    assert digest == data[-20:], 'invalid index checksum'
+    signature, version, num_entries = struct.unpack('!4sLL', data[:12])
+    assert signature == b'DIRC', \
+    f'invalid index signature {signature}'
+    assert version == 2, f'unknown index version {version}'
+    entry_data = data[12:-20]
+    entries = []
+    i = 0
+
+    while i + 62 < len(entry_data):
+        fields_end = i + 62
+        fields = struct.unpack('!LLLLLLLLLL20sH', entry_data[i:fields_end])
+        path_end = entry_data.index(b'\x00',fields_end)
+        path = entry_data[fields_end:path_end]
+        entry = IndexEntry(*(fields + (path.decode(),)))
+        entries.append(entry)
+        entry_len = ((62 + len(path) + 8) // 8) * 8
+        i += entry_len
+    assert len(entries) == num_entries
+    return entries
+
+def write_tree():
+    #create tree object
+    tree_entries = []
+
+    by_dir = collections.defaultdict(list)
+    for entry in read_index():
+        parts = entry.path.split('/',1)
+        if len(parts) == 1:
+            mode_path = '{:o} {}'.format(entry.mode, entry.path).encode()
+            tree_entry = mode_path + b'\x00' + entry.sha1
+            tree_entries.append(tree_entry)
+        else:
+            by_dir[parts[0]].append(
+                type('Entry', (), {'path': parts[1], 'mode': entry.mode, 'sha1': entry.sha1})()
+            )
