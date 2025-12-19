@@ -1,4 +1,4 @@
-import os, hashlib, zlib, struct, collections
+import os, hashlib, zlib, struct, collections, time
 
 IndexEntry = collections.namedtuple('IndexEntry', ['ctime_s', 'ctime_n', 'mtime_s','mtime_n','dev','ino','mode', 'uid', 'gid', 'size', 'sha1', 'flags', 'path'])
 
@@ -77,3 +77,10 @@ def write_tree(entries):
         tree_entries.append(mode_path + b'\x00' + tree_sha1)
     
     return hash_object(b''.join(tree_entries), 'tree')
+
+def commit(message, author):
+    tree = write_tree()
+    parent = get_local_master_hash()
+    timestamp = int(time.mktime(time.localtime()))
+    utc_offset = -time.timezone
+    
