@@ -378,7 +378,7 @@ if __name__ == '__main__':
     sub_parser = sub_parsers.add_parser('commit',
             help='commit current state of index to master branch')
     sub_parser.add_argument('-a', '--author',
-            help='commit author in format "A U Thor <author@example.com>" '
+            help='commit author in format "A H John <author@example.com>" '
                  '(uses GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL environment '
                  'variables by default)')
     sub_parser.add_argument('-m', '--message', required=True,
