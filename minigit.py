@@ -8,7 +8,6 @@ class ObjectType(Enum):
     tree = 2
     blob = 3
 
-
 def read_file(path):
     with open(path, 'rb') as f:
         return f.read()
@@ -163,14 +162,12 @@ def write_tree(entries):
             tree_entry = mode_path + b'\x00' + entry.sha1
             tree_entries.append(tree_entry)
         else:
-            by_dir[parts[0]].append(
-                type('Entry', (), {'path': parts[1], 'mode': entry.mode, 'sha1': entry.sha1})()
-            )
+            sub_entry = collections.namedtuple('Entry', ['path', 'mode', 'sha1'])(parts[1], entry.mode, entry.sha1)
+            by_dir[parts[0]].append(sub_entry)
     for dirname, subentries in by_dir.items():
-        tree_sha1 = write_tree(subentries)
+        tree_sha1 = bytes.fromhex(write_tree(subentries))
         mode_path = f'40000 {dirname}'.encode()
         tree_entries.append(mode_path + b'\x00' + tree_sha1)
-    
     return hash_object(b''.join(tree_entries), 'tree')
 
 def get_local_master_hash():
@@ -221,14 +218,23 @@ def extract_lines(data):
 def build_lines_data(lines):
     result = []
     for line in lines:
-        result.append(f'{(len(line)+5).encode():04x}')
+        result.append(f'{len(line)+5:04x}'.encode())
         result.append(line)
-        result.append('\n')
+        result.append(b'\n')
     result.append(b'0000')
     return b''.join(result)
 
 def http_request(url, username, password):
     response = requests.get(url, auth = (username, password))
+    response.raise_for_status()
+    return response.content
+
+def http_post(url, username, password, data):
+    headers = {
+        'Content-Type': 'application/x-git-receive-pack-request',
+        'Accept': 'application/x-git-receive-pack-result'
+    }
+    response = requests.post(url, auth=(username, password), data=data, headers=headers)
     response.raise_for_status()
     return response.content
 
@@ -259,7 +265,7 @@ def read_tree(sha1=None, data=None):
         end = data.find(b'\x00', i)
         if end == -1:
             break
-        mode_str, path = data[i:end].decode().split()
+        mode_str, path = data[i:end].decode().split(None, 1)
         mode = int(mode_str, 8)
         digest = data[end + 1:end + 21]
         entries.append((mode, path, digest.hex()))
@@ -313,7 +319,7 @@ def find_commit_objects(commit_sha1):
         objects.update(find_commit_objects(parent))
     return objects
 
-def find_missing_objects(remote_sha1, local_sha1):
+def find_missing_objects(local_sha1, remote_sha1):
     local_objects = find_commit_objects(local_sha1)
     if remote_sha1 is None:
         return local_objects
@@ -348,10 +354,10 @@ def push(git_url, username, password):
     local_sha1 = get_local_master_hash()
 
     missing = find_missing_objects(local_sha1, remote_sha1)
-    lines = [f'{remote_sha1 or ('0'*40)} {local_sha1} refs/heads/master\x00 report-status']
+    lines = [f'{remote_sha1 or ("0"*40)} {local_sha1} refs/heads/master\x00 report-status'.encode()]
     data = build_lines_data(lines) + create_pack(missing)
     url = git_url + '/git-receive-pack'
-    response = http_request(url, username, password, data)
+    response = http_post(url, username, password, data)
     lines = extract_lines(response)
 
     assert lines[0] == b'unpack ok\n', \
@@ -367,13 +373,6 @@ if __name__ == '__main__':
             help='add file(s) to index')
     sub_parser.add_argument('paths', nargs='+', metavar='path',
             help='path(s) of files to add')
-
-    valid_modes = ['commit', 'tree', 'blob', 'size', 'type', 'pretty']
-    sub_parser.add_argument('mode', choices=valid_modes,
-            help='object type (commit, tree, blob) or display mode (size, '
-                 'type, pretty)')
-    sub_parser.add_argument('hash_prefix',
-            help='SHA-1 hash (or hash prefix) of object to display')
 
     sub_parser = sub_parsers.add_parser('commit',
             help='commit current state of index to master branch')
@@ -411,9 +410,8 @@ if __name__ == '__main__':
             help='push master branch to given git server URL')
     sub_parser.add_argument('git_url',
             help='URL of git repo, eg: https://github.com/benhoyt/pygit.git')
-    sub_parser.add_argument('-p', '--password',
-            help='password to use for authentication (uses GIT_PASSWORD '
-                 'environment variable by default)')
+    sub_parser.add_argument('-p', '--pat',
+            help='personal access token to use for authentication')
     sub_parser.add_argument('-u', '--username',
             help='username to use for authentication (uses GIT_USERNAME '
                  'environment variable by default)')
@@ -435,7 +433,7 @@ if __name__ == '__main__':
     elif args.command == 'ls-files':
         ls_files(details=args.stage)
     elif args.command == 'push':
-        push(args.git_url, username=args.username, password=args.password)
+        push(args.git_url, username=args.username, password=args.pat)
     elif args.command == 'status':
         status()
     else:
